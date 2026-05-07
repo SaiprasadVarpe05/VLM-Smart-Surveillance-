@@ -1,8 +1,16 @@
 from typing import Dict, List, Tuple
+import time
+import logging
 from app.models.database import save_event
 from app.services.ingestion.frame_extractor import extract_keyframes
 from app.services.captioning.vit_gpt2_service import generate_caption
 from app.services.detection.motion_detector import calculate_motion_score
+from app.services.detection.yolo_detector import YOLO11Service
+from app.services.detection.object_tracker import ObjectTrackingService
+
+# Configure lightweight logging
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
 
 # EVENT DETECTION - Enhanced keyword-based detection from generated captions
 EVENT_KEYWORDS = {
@@ -58,23 +66,40 @@ def detect_event(caption: str) -> Tuple[str, float]:
         return None, None
 
 def process_video(video_path: str, video_id: str) -> Dict:
-    """Process video: extract intelligent keyframes, generate caption, detect events."""
-    print(f"Processing video: {video_path}")
+    """Process video: extract keyframes, detect objects, track, generate caption, detect events."""
+    logger.info(f"Processing video: {video_path}")
+    
+    # Initialize detection and tracking services
+    yolo_service = YOLO11Service()
+    tracking_service = ObjectTrackingService()
     
     # Extract intelligent keyframes using scoring (3 candidates per 3s, pick best 1-2)
     keyframes = extract_keyframes(video_path, interval_seconds=3)
-    print(f"Processing {len(keyframes)} selected keyframes...")
+    logger.info(f"Processing {len(keyframes)} selected keyframes...")
     
     events = []
+    detection_summary = {"total_detections": 0, "by_class": {}}
+    tracking_summary = None
+    
     for i, (timestamp, frame) in enumerate(keyframes):
         try:
-            # Generate caption from selected keyframe
-            caption = generate_caption(frame)
+            # Step 1: Object detection on keyframe only
+            start_time = time.time()
+            detections = yolo_service.detect_objects_in_keyframe(frame, timestamp, i)
+            detection_time = time.time() - start_time
             
-            # Detect event from caption
+            # Step 2: Update tracking with detections
+            tracking_results = tracking_service.process_detections(detections, timestamp)
+            
+            # Step 3: Generate caption from selected keyframe (unchanged)
+            caption_start = time.time()
+            caption = generate_caption(frame)
+            caption_time = time.time() - caption_start
+            
+            # Step 4: Detect event from caption (unchanged)
             event_type, confidence = detect_event(caption)
             
-            # Save to database
+            # Step 5: Save to database with enhanced metadata
             save_event(
                 video_id=video_id,
                 timestamp=timestamp,
@@ -83,26 +108,54 @@ def process_video(video_path: str, video_id: str) -> Dict:
                 confidence=confidence
             )
             
-            events.append({
+            # Compile event data with detection and tracking info
+            event_data = {
                 "timestamp": timestamp,
                 "caption": caption,
                 "event_type": event_type,
-                "confidence": confidence
-            })
+                "confidence": confidence,
+                "detections": len(detections),
+                "tracks": len(tracking_results),
+                "processing_time": {
+                    "detection": detection_time,
+                    "caption": caption_time,
+                    "total": detection_time + caption_time
+                }
+            }
+            
+            events.append(event_data)
+            
+            # Update detection summary
+            detection_summary["total_detections"] += len(detections)
+            for detection in detections:
+                class_name = detection.object_class
+                detection_summary["by_class"][class_name] = detection_summary["by_class"].get(class_name, 0) + 1
             
             # Progress update every 10 frames
             if (i + 1) % 10 == 0:
-                print(f"  Progress: {i+1}/{len(keyframes)} keyframes processed")
+                logger.info(f"  Progress: {i+1}/{len(keyframes)} keyframes processed")
                 
         except Exception as e:
-            print(f"Error processing keyframe {i+1}: {e}")
+            logger.error(f"Error processing keyframe {i+1}: {e}")
             continue
     
-    print(f"Video processing complete. Total frames: {len(events)}")
+    # Get final tracking summary
+    tracking_summary = tracking_service.get_tracking_summary()
+    
+    logger.info(f"Video processing complete. Total frames: {len(events)}")
+    logger.info(f"Detection summary: {detection_summary}")
+    logger.info(f"Tracking summary: {tracking_summary}")
+    
     return {
         "video_id": video_id,
         "total_frames": len(keyframes),
-        "events": events
+        "events": events,
+        "detection_summary": detection_summary,
+        "tracking_summary": tracking_summary,
+        "performance": {
+            "avg_detection_time": sum(e["processing_time"]["detection"] for e in events) / len(events) if events else 0,
+            "avg_caption_time": sum(e["processing_time"]["caption"] for e in events) / len(events) if events else 0
+        }
     }
 
 def format_timestamp(seconds: float) -> str:
@@ -111,5 +164,7 @@ def format_timestamp(seconds: float) -> str:
     secs = int(seconds % 60)
     return f"{minutes:02d}:{secs:02d}"
 
-# TODO: Add semantic memory integration for enhanced event detection
-# TODO: Add tracking integration for temporal event analysis
+# TODO: Add Qwen2.5-VL integration for improved captioning
+# TODO: Add semantic reasoning for object classification
+# TODO: Add vector memory for pattern recognition
+# TODO: Add risk scoring for threat assessment
