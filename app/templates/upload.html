@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container">
+    <div class="upload-section">
+        <h2>Upload Video</h2>
+        <p class="subtitle">Upload a short video to analyze for incidents</p>
+        
+        <form id="uploadForm" enctype="multipart/form-data">
+            <div class="form-group">
+                <label for="video">Select Video File</label>
+                <input type="file" id="video" name="video" accept="video/*" required>
+                <p class="help-text">Supported formats: MP4, AVI, MOV</p>
+            </div>
+            
+            <button type="submit" id="uploadBtn" class="btn btn-primary">
+                <span class="btn-text">Upload & Process</span>
+                <span class="btn-loading" style="display: none;">Processing...</span>
+            </button>
+        </form>
+        
+        <div id="uploadStatus" class="status-message" style="display: none;"></div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.getElementById('uploadForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    
+    const form = this;
+    const formData = new FormData(form);
+    const uploadBtn = document.getElementById('uploadBtn');
+    const btnText = uploadBtn.querySelector('.btn-text');
+    const btnLoading = uploadBtn.querySelector('.btn-loading');
+    const statusDiv = document.getElementById('uploadStatus');
+    
+    // Show loading state
+    uploadBtn.disabled = true;
+    btnText.style.display = 'none';
+    btnLoading.style.display = 'inline';
+    statusDiv.style.display = 'none';
+    
+    try {
+        const response = await fetch('/upload-video', {
+            method: 'POST',
+            body: formData
+        });
+        
+        const result = await response.json();
+        
+        if (result.success) {
+            statusDiv.className = 'status-message success';
+            statusDiv.textContent = 'Video processed successfully! Redirecting...';
+            statusDiv.style.display = 'block';
+            
+            // Redirect to results page
+            setTimeout(() => {
+                window.location.href = `/results/${result.video_id}`;
+            }, 1000);
+        } else {
+            throw new Error(result.error || 'Upload failed');
+        }
+    } catch (error) {
+        statusDiv.className = 'status-message error';
+        statusDiv.textContent = 'Error: ' + error.message;
+        statusDiv.style.display = 'block';
+        
+        // Reset button
+        uploadBtn.disabled = false;
+        btnText.style.display = 'inline';
+        btnLoading.style.display = 'none';
+    }
+});
+</script>
+{% endblock %}

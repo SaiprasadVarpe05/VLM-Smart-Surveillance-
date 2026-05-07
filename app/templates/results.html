@@ -1,0 +1,280 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container">
+    <div class="results-header">
+        <h2>Video Analysis Results</h2>
+        <a href="/" class="btn btn-secondary">Upload New Video</a>
+    </div>
+    
+    <div class="dashboard-split">
+        <!-- Video Player - 50% of screen -->
+        <div class="video-panel">
+            <div class="section video-section">
+                <h3>Video Playback</h3>
+                {% if video_filename %}
+                <div class="video-container">
+                    <video id="videoPlayer" controls>
+                        <source src="/video/{{ video_id }}" type="video/mp4">
+                        Your browser does not support the video tag.
+                    </video>
+                    <div class="caption-overlay">
+                        <div class="current-time">Time: <span id="currentTime">00:00</span></div>
+                        <div id="currentCaption" class="caption-text">Play the video to see captions</div>
+                    </div>
+                </div>
+                {% else %}
+                <p class="no-video">Video file not found.</p>
+                {% endif %}
+            </div>
+        </div>
+        
+        <!-- Right Panel - Split 2:1 for Captions and Chat -->
+        <div class="right-panel" style="height: 500px; ">
+            <!-- Captions Panel - 2/3 of right panel -->
+            <div class="captions-panel" style="overflow: scroll;">
+                <div class="section">
+                    <h3>Captions Timeline</h3>
+                    <div class="timeline">
+                        {% for event in events %}
+                        <div class="timeline-item" data-timestamp="{{ event.timestamp_seconds }}">
+                            <span class="timestamp">{{ event.timestamp }}</span>
+                            <p class="caption">{{ event.caption }}</p>
+                            <button class="btn-jump" onclick="jumpToTime({{ event.timestamp_seconds }})">Jump to</button>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                
+                <div class="section">
+                    <h3>Detected Events</h3>
+                    <div class="events-list">
+                        {% set detected_events = events | selectattr('event_type') | list %}
+                        {% if detected_events %}
+                            {% for event in detected_events %}
+                            <div class="event-card event-{{ event.event_type }}">
+                                <div class="event-header">
+                                    <span class="event-type">{{ event.event_type|capitalize }}</span>
+                                    <span class="event-time">{{ event.timestamp }}</span>
+                                </div>
+                                <p class="event-caption">{{ event.caption }}</p>
+                                <span class="event-confidence">Confidence: {{ "%.1f"|format(event.confidence * 100) }}%</span>
+                                <button class="btn-jump" onclick="jumpToTime({{ event.timestamp_seconds }})">Jump to</button>
+                            </div>
+                            {% endfor %}
+                        {% else %}
+                            <p class="no-events">No specific events detected in this video.</p>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Chat Panel - 1/3 of right panel -->
+            <div class="chat-panel" style="height: 500px; overflow: scroll;">
+                <div class="section chat-section">
+                    <h3>Ask Questions</h3>
+                    <div class="chat-container">
+                        <div id="chatMessages" class="chat-messages">
+                            <div class="chat-message system">
+                                <p>Ask questions about the video, such as:</p>
+                                <ul>
+                                    <li>"What happened in the video?"</li>
+                                    <li>"Was any fire detected?"</li>
+                                    <li>"At what time did an accident happen?"</li>
+                                </ul>
+                            </div>
+                        </div>
+                        <form id="chatForm" class="chat-form">
+                            <input type="hidden" name="video_id" value="{{ video_id }}">
+                            <input type="text" name="question" id="questionInput" placeholder="Type your question..." required>
+                            <button type="submit" class="btn btn-primary">Ask</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Caption data from server
+const captions = [
+    {% for event in events %}
+    { timestamp: {{ event.timestamp_seconds }}, caption: "{{ event.caption | replace('"', '\\"') }}" },
+    {% endfor %}
+];
+
+const videoPlayer = document.getElementById('videoPlayer');
+const currentCaption = document.getElementById('currentCaption');
+const currentTimeDisplay = document.getElementById('currentTime');
+
+// Update caption based on video time and sync timeline scrolling
+function updateCaption() {
+    const currentTime = videoPlayer.currentTime;
+    
+    // Find the caption for current time (within 3 second window)
+    const currentCaptionData = captions.find(c => 
+        currentTime >= c.timestamp && currentTime < c.timestamp + 3
+    );
+    
+    if (currentCaptionData) {
+        currentCaption.textContent = currentCaptionData.caption;
+        currentCaption.style.opacity = '1';
+        currentCaption.classList.add('updated');
+        setTimeout(() => currentCaption.classList.remove('updated'), 500);
+    } else {
+        currentCaption.textContent = 'No caption for this moment';
+        currentCaption.style.opacity = '0.5';
+    }
+    
+    // Update time display
+    currentTimeDisplay.textContent = formatTime(currentTime);
+    
+    // Sync timeline scrolling - highlight and scroll to active item
+    syncTimelineScroll(currentTime);
+}
+
+// Sync timeline scroll position with video
+function syncTimelineScroll(currentTime) {
+    const timelineItems = document.querySelectorAll('.timeline-item');
+    let activeItem = null;
+    let minDiff = Infinity;
+    
+    timelineItems.forEach(item => {
+        const itemTime = parseFloat(item.dataset.timestamp);
+        const diff = Math.abs(currentTime - itemTime);
+        
+        // Remove active class from all items
+        item.classList.remove('active');
+        
+        // Find closest item
+        if (diff < minDiff && diff < 3) {
+            minDiff = diff;
+            activeItem = item;
+        }
+    });
+    
+    // Add active class and scroll to active item
+    if (activeItem) {
+        activeItem.classList.add('active');
+        
+        // Smooth scroll to active item
+        activeItem.scrollIntoView({ 
+            behavior: 'smooth', 
+            block: 'center' 
+        });
+    }
+}
+
+// Intersection Observer for scroll animations
+const observerOptions = {
+    root: null,
+    rootMargin: '0px',
+    threshold: 0.1
+};
+
+const observer = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+        if (entry.isIntersecting) {
+            entry.target.style.opacity = '1';
+            entry.target.style.transform = 'translateX(0)';
+        }
+    });
+}, observerOptions);
+
+// Observe timeline items
+setTimeout(() => {
+    document.querySelectorAll('.timeline-item').forEach(item => {
+        observer.observe(item);
+    });
+}, 100);
+
+// Format time to MM:SS
+function formatTime(seconds) {
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.floor(seconds % 60);
+    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+}
+
+// Jump to specific time in video
+function jumpToTime(seconds) {
+    videoPlayer.currentTime = seconds;
+    videoPlayer.play();
+}
+
+// Event listeners for video player
+if (videoPlayer) {
+    videoPlayer.addEventListener('timeupdate', updateCaption);
+    videoPlayer.addEventListener('play', updateCaption);
+    videoPlayer.addEventListener('pause', updateCaption);
+    videoPlayer.addEventListener('seeked', updateCaption);
+}
+
+// Chat functionality
+document.getElementById('chatForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    
+    const form = this;
+    const formData = new FormData(form);
+    const questionInput = document.getElementById('questionInput');
+    const chatMessages = document.getElementById('chatMessages');
+    const question = questionInput.value.trim();
+    
+    if (!question) return;
+    
+    // Add user message
+    const userMsg = document.createElement('div');
+    userMsg.className = 'chat-message user';
+    userMsg.innerHTML = `<p>${escapeHtml(question)}</p>`;
+    chatMessages.appendChild(userMsg);
+    
+    // Clear input
+    questionInput.value = '';
+    
+    // Add loading message
+    const loadingMsg = document.createElement('div');
+    loadingMsg.className = 'chat-message assistant loading';
+    loadingMsg.innerHTML = '<p>Thinking...</p>';
+    chatMessages.appendChild(loadingMsg);
+    
+    // Scroll to bottom
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+    
+    try {
+        const response = await fetch('/chat', {
+            method: 'POST',
+            body: formData
+        });
+        
+        const result = await response.json();
+        
+        // Remove loading message
+        loadingMsg.remove();
+        
+        // Add assistant response
+        const assistantMsg = document.createElement('div');
+        assistantMsg.className = 'chat-message assistant';
+        assistantMsg.innerHTML = `<p>${escapeHtml(result.answer)}</p>`;
+        chatMessages.appendChild(assistantMsg);
+        
+        // Scroll to bottom
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+    } catch (error) {
+        loadingMsg.remove();
+        
+        const errorMsg = document.createElement('div');
+        errorMsg.className = 'chat-message assistant error';
+        errorMsg.innerHTML = `<p>Error: ${error.message}</p>`;
+        chatMessages.appendChild(errorMsg);
+    }
+});
+
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML.replace(/\n/g, '<br>');
+}
+</script>
+{% endblock %}
