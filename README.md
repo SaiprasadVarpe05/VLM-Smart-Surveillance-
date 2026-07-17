@@ -1,4 +1,4 @@
-# Conversational Incident Detection System
+# VLM-Smart-Surveillance-# Conversational Incident Detection System
 
 A simple web application for detecting incidents in uploaded videos using frame extraction, captioning, and event detection.
 
