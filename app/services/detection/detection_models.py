@@ -1,5 +1,6 @@
 import cv2
 import numpy as np
+import os
 from typing import List, Dict, Tuple, Optional
 from dataclasses import dataclass
 import time
@@ -35,7 +36,6 @@ class YOLODetector:
         try:
             # Try to load YOLO model
             # Note: This is a placeholder - actual YOLO11 implementation needed
-            print(f"YOLO11 model loading from {self.model_path}")
             # self.model = cv2.dnn.readNet(self.model_path)
             self.class_names = ["person", "car", "truck", "bicycle", "motorcycle", 
                            "bus", "train", "truck", "boat", "traffic light",
@@ -54,45 +54,66 @@ class YOLODetector:
                            "oven", "toaster", "sink", "refrigerator", "book",
                            "clock", "vase", "scissors", "teddy bear", "hair drier",
                            "toothbrush"]
-            print("YOLO11 model loaded successfully")
         except Exception as e:
-            print(f"Error loading YOLO model: {e}")
+            logger.error(f"Error loading YOLO model: {e}")
             self.model = None
     
     def detect_objects(self, frame: np.ndarray, timestamp: float, frame_id: int) -> List[DetectionResult]:
-        """Detect objects in frame using YOLO11."""
-        if self.model is None:
-            # Fallback: simple motion detection
-            return self._fallback_detection(frame, timestamp, frame_id)
-        
+        """Detect objects using YOLO model with proper class name extraction."""
         try:
-            # Placeholder for YOLO11 detection
-            # Actual implementation would use cv2.dnn and the loaded model
-            detections = []
+            # Try to use actual YOLO model first
+            try:
+                from ultralytics import YOLO
+                if os.path.exists(self.model_path):
+                    yolo_model = YOLO(self.model_path)
+                    results = yolo_model(frame, verbose=False)
+                    
+                    detections = []
+                    for result in results:
+                        if result.boxes is not None and len(result.boxes) > 0:
+                            for i in range(len(result.boxes)):
+                                # Extract class ID and confidence
+                                cls_id = result.boxes.cls[i].cpu().numpy()
+                                confidence = result.boxes.conf[i].cpu().numpy()
+                                
+                                # Use proper model.names lookup as requested
+                                try:
+                                    cls_name = yolo_model.names[int(cls_id)]
+                                except (KeyError, IndexError):
+                                    cls_name = "unknown"
+                                
+                                # Extract bounding box
+                                x1, y1, x2, y2 = result.boxes.xyxy[i].cpu().numpy()
+                                x, y, w, h = int(x1), int(y1), int(x2-x1), int(y2-y1)
+                                
+                                detections.append(DetectionResult(
+                                    object_class=cls_name,
+                                    confidence=float(confidence),
+                                    bounding_box=(x, y, w, h),
+                                    timestamp=timestamp,
+                                    frame_id=frame_id
+                                ))
+                    
+                    logger.info(f"YOLO (ultralytics) found {len(detections)} objects")
+                    return detections
+                else:
+                    logger.warning(f"YOLO model file not found: {self.model_path}")
+            except ImportError:
+                logger.warning("Ultralytics not available, falling back to robust detection")
+            except Exception as yolo_error:
+                logger.warning(f"YOLO detection failed: {yolo_error}, falling back to robust detection")
             
-            # Simulate detection for demonstration
-            height, width = frame.shape[:2]
+            # Fallback to robust detector
+            from .robust_detector import RobustDetector
+            robust_detector = RobustDetector()
+            detections = robust_detector.detect_objects(frame, timestamp, frame_id)
             
-            # Example detection - replace with actual YOLO inference
-            if np.random.random() > 0.7:  # Random detection for demo
-                x = int(width * 0.3)
-                y = int(height * 0.3)
-                w = int(width * 0.2)
-                h = int(height * 0.2)
-                
-                detections.append(DetectionResult(
-                    object_class="person",
-                    confidence=0.85,
-                    bounding_box=(x, y, w, h),
-                    timestamp=timestamp,
-                    frame_id=frame_id
-                ))
-            
+            logger.info(f"Robust detection found {len(detections)} objects")
             return detections
             
         except Exception as e:
-            print(f"YOLO detection error: {e}")
-            return self._fallback_detection(frame, timestamp, frame_id)
+            logger.error(f"All detection methods failed: {e}")
+            return []
     
     def _fallback_detection(self, frame: np.ndarray, timestamp: float, frame_id: int) -> List[DetectionResult]:
         """Fallback detection using simple methods."""

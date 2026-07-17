@@ -73,7 +73,7 @@ def extract_keyframes(video_path: str, interval_seconds: int = 3) -> List[Tuple[
                 prev_keyframe = frame
     
     cap.release()
-    print(f"Selected {len(keyframes)} keyframes from {total_frames // frame_interval} intervals")
+    logger.info(f"Selected {len(keyframes)} keyframes from {total_frames // frame_interval} intervals")
     return keyframes
 
 # TODO: Add YOLO integration for object-based frame selection

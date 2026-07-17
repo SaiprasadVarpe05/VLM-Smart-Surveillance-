@@ -44,7 +44,7 @@ def generate_caption(frame: any) -> str:
         return caption.strip()
         
     except Exception as e:
-        print(f"Caption generation error: {e}")
+        logger.error(f"Caption generation error: {e}")
         # Fallback generation
         try:
             pixel_values = feature_extractor(images=pil_image, return_tensors="pt").pixel_values.to(device)
@@ -53,7 +53,7 @@ def generate_caption(frame: any) -> str:
             caption = tokenizer.decode(output_ids[0], skip_special_tokens=True)
             return caption.strip()
         except Exception as e2:
-            print(f"Fallback caption generation error: {e2}")
+            logger.error(f"Fallback caption generation error: {e2}")
             return "a scene with activity"
 
 # TODO: Add Qwen2.5-VL integration for improved captioning

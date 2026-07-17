@@ -9,3 +9,7 @@ python-dotenv==1.0.0
 torch==2.1.1
 transformers==4.35.0
 pillow==10.1.0
+accelerate==0.24.1
+bitsandbytes==0.41.3
+auto-gptq==0.7.1
+optimum==1.16.1

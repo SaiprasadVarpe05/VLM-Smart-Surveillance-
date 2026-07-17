@@ -18,7 +18,7 @@ class YOLO11Service:
         detection_time = time.time() - start_time
         
         # Log detection performance
-        print(f"Detection completed in {detection_time:.3f}s - Found {len(detections)} objects")
+        logger.info(f"Detection completed in {detection_time:.3f}s - Found {len(detections)} objects")
         
         # Store detection history for tracking
         self.detection_history.extend(detections)
